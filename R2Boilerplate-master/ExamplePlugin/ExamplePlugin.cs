@@ -1,8 +1,10 @@
 using BepInEx;
 using R2API;
 using RoR2;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
+using UnityEngine.Networking;
 
 namespace ExamplePlugin
 {
@@ -31,6 +33,14 @@ namespace ExamplePlugin
     // More information in the Unity Docs: https://docs.unity3d.com/ScriptReference/MonoBehaviour.html
     public class ExamplePlugin : BaseUnityPlugin
     {
+
+        private static InteractableSpawnCard shrineCombatCard;
+
+        // Commonly skipped “non-stage” scenes (example list used by other shrine mods)
+        private static readonly HashSet<string> BannedSceneNames = new()
+        {
+            "bazaar", "artifactworld", "mysteryspace", "limbo"
+        };
         // The Plugin GUID should be a unique ID for this plugin,
         // which is human readable (as it is used in places like the config).
         // If we see this PluginGUID as it is on thunderstore,
@@ -44,11 +54,58 @@ namespace ExamplePlugin
         // We need our item definition to persist through our functions, and therefore make it a class field.
         private static ItemDef myItemDef;
 
+
+        private static void SpawnOne(SceneDirector director)
+        {
+            if (!DirectorCore.instance)
+            {
+                Debug.LogWarning("null director core!!! cannot spawn :(");
+                return;
+            }
+
+            var placement = new DirectorPlacementRule
+            {
+                placementMode = (DirectorPlacementRule.PlacementMode)4
+            };
+
+            var req = new DirectorSpawnRequest(shrineCombatCard, placement, director.rng);
+            var obj = DirectorCore.instance.TrySpawnObject(req);
+
+            if (obj)
+            {
+                // potential network error if we spawn while networkserver not active
+                if (NetworkServer.active)
+                    NetworkServer.Spawn(obj);
+            }
+        }
+
+        private static void EnsureCombatShrine(SceneDirector director)
+        {
+            if (!NetworkServer.active) return;
+            if (!director) return;
+
+            var sceneDef = SceneCatalog.mostRecentSceneDef;
+            var sceneName = sceneDef ? sceneDef.cachedName : string.Empty;
+
+            if (!string.IsNullOrEmpty(sceneName) && BannedSceneNames.Contains(sceneName))
+                return;
+
+            SpawnOne(director);
+
+        }
+
+
         // The Awake() method is run at the very start when the game is initialized.
         public void Awake()
         {
             // Init our logging class so that we can properly log for debugging
             Log.Init(Logger);
+
+            shrineCombatCard = Resources.Load<InteractableSpawnCard>(
+                "SpawnCards/InteractableSpawnCard/iscShrineCombat"
+            );
+
+            SceneDirector.onPostPopulateSceneServer += EnsureCombatShrine;
 
             // First let's define our item
             myItemDef = ScriptableObject.CreateInstance<ItemDef>();
@@ -136,7 +193,11 @@ namespace ExamplePlugin
                 // And then drop our defined item in front of the player.
 
                 Log.Info($"Player pressed F2. Spawning our custom item at coordinates {transform.position}");
-                PickupDropletController.CreatePickupDroplet(PickupCatalog.FindPickupIndex(myItemDef.itemIndex), transform.position, transform.forward * 20f);
+                //  PickupDropletController.CreatePickupDroplet(PickupCatalog.FindPickupIndex(myItemDef.itemIndex), transform.position, transform.forward * 20f);
+                ItemIndex syringe = ItemCatalog.FindItemIndex("Syringe");
+
+                PickupDropletController.CreatePickupDroplet(PickupCatalog.FindPickupIndex(syringe), transform.position, transform.forward * 20f);
+
             }
         }
     }
